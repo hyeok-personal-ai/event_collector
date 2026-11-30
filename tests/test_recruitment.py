@@ -98,6 +98,21 @@ class RecruitmentTests(unittest.TestCase):
         for body in ['<p>활동 기간: 26년 11월 14일까지</p>', '<p>지원 기간: ~2026년</p>', '<p>모집 기간: ~11/20 (일)까지</p>', '<p>모집 기간: 26년 11월 14일 18시까지</p>', '<p>모집 기간: 26년 11월 14일까지</p><p>지원 기간: 26년 11월 15일까지</p>']:
             with self.subTest(body=body):self.assertIsNone(extract(body))
 
+    def test_conflicting_deadline_cannot_be_overridden_by_an_open_application_form(self):
+        from unittest.mock import AsyncMock
+        url='https://www.inflearn.com/projects/123/example'
+        html=('<main><h1>프로젝트</h1><time datetime="2026-11-02T11:00:00+09:00"></time>'
+              '<button>모집중</button><p>모집 기간: ~11/20 (일)까지</p>'
+              '<a href="https://forms.gle/example">지원하기</a></main>')
+        fetcher=AsyncMock()
+        fetcher.page.return_value=httpx.Response(200,text=html,headers={'content-type':'text/html'},request=httpx.Request('GET',url))
+        renderer=type('Renderer',(),{'render':AsyncMock()})()
+        result,_=asyncio.run(verify(new_event(url),fetcher,renderer))
+        self.assertEqual((result['status'],result['failure_count']),('CHECK_REQUIRED',0))
+        self.assertIn('마감 정보가 서로 달라',result['evidence'])
+        self.assertFalse(result.get('application_url'))
+        renderer.render.assert_not_awaited()
+
     def test_okky_deadline_uses_own_article_not_adjacent_cards(self):
         from datetime import datetime
         from app.core import KST

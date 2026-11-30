@@ -38,7 +38,7 @@ def post_content(html, url):
     return soup
 
 
-def community_recruitment_deadline(main):
+def community_recruitment_schedule(main):
     """Only labelled date-only recruitment ranges/deadlines, not activity dates.
 
     Missing years are anchored to the article's own publication date, not today.
@@ -84,7 +84,7 @@ def community_recruitment_deadline(main):
                         if abs(end-posted)>timedelta(days=90):
                             continue
                     if not weekday_matches(end,weekday):
-                        return None  # A contradictory weekday makes this field ambiguous.
+                        return None, True
                     deadlines.add(end.isoformat())
                 except ValueError:
                     continue
@@ -103,12 +103,16 @@ def community_recruitment_deadline(main):
             endyear = int(ey) if ey else start.year + (int(em) < start.month)
             end = datetime(endyear, int(em), int(ed), 23, 59, 59, tzinfo=KST)
             if not weekday_matches(start,sw) or not weekday_matches(end,ew):
-                return None
+                return None, True
             if timedelta(0) <= end-start <= timedelta(days=180):
                 deadlines.add(end.isoformat())
         except ValueError:
             continue
-    return next(iter(deadlines)) if len(deadlines) == 1 else None
+    return (next(iter(deadlines)), False) if len(deadlines) == 1 else (None, len(deadlines)>1)
+
+
+def community_recruitment_deadline(main):
+    return community_recruitment_schedule(main)[0]
 
 
 def recruitment_facts(event, html, observation=None):
@@ -117,8 +121,9 @@ def recruitment_facts(event, html, observation=None):
         return e
     host = (urlsplit(e['canonical_url']).hostname or '').removeprefix('www.')
     soup = BeautifulSoup(html, 'html.parser')
+    conflict = False
     if host in ('inflearn.com', 'okky.kr'):
-        extracted_deadline = community_recruitment_deadline(post_content(html,e['canonical_url']))
+        extracted_deadline, conflict = community_recruitment_schedule(post_content(html,e['canonical_url']))
         if extracted_deadline and not e.get('apply_deadline'):
             e['apply_deadline'] = extracted_deadline
     if host == 'inflearn.com':
@@ -159,6 +164,12 @@ def recruitment_facts(event, html, observation=None):
         elif any(b.get_text(strip=True)=='지원하기' and not b.has_attr('disabled') and b.get('aria-disabled')!='true' for b in buttons) and any(c.get('label')=='지원하기' and not c.get('disabled') for c in visible):
             e.update(status='OPEN', recruitment_basis='listing', application_url=e['canonical_url'],
                      evidence='HOLA 개별 모집 정보와 현재 보이는 활성 지원하기 버튼 확인. 연락·지원은 원문에서 진행하며 잔여 인원과 선발은 주최자가 결정합니다.')
+    if conflict and e['status'] not in ('CLOSED','DEAD','SOLD_OUT'):
+        e.update(status='CHECK_REQUIRED', apply_deadline=None, _recruitment_deadline_conflict=True,
+                 evidence='원문에 표시된 모집 마감 정보가 서로 달라 접수 가능 여부를 확인해야 합니다.')
+        e.pop('recruitment_basis', None)
+        e.pop('application_url', None)
+        return e
     deadline = parse_date(e.get('apply_deadline'), True)
     if deadline and deadline <= now():
         e.update(status='CLOSED', evidence='개별 모집글에서 확인한 모집 마감일이 지났습니다. 모집 중 버튼보다 마감일을 우선합니다.')

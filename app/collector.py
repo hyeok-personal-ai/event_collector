@@ -380,7 +380,8 @@ async def _verify_page(event, fetcher, renderer=None):
                     if sopt_recruit_page(e['canonical_url']):
                         e['last_verified_at']=event.get('last_verified_at')
                         raise ValueError('SOPT 모집 화면 확인 지연: '+e['browser_error']) from exc
-            if e['status'] not in ('CLOSED','SOLD_OUT','DEAD'):
+            deadline_conflict=e.pop('_recruitment_deadline_conflict',False)
+            if not deadline_conflict and e['status'] not in ('CLOSED','SOLD_OUT','DEAD'):
                 if e.get('discovery_source') == 'lf_calendar':
                     e=await lf_registration(e,fetcher)
                 else:
