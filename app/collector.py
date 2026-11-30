@@ -221,9 +221,10 @@ def parse_page(html, url, previous, observation=None):
     elif structured.get('description'):
         e['summary'] = BeautifulSoup(str(structured['description']), 'html.parser').get_text(' ', strip=True)[:700]
     for key, field in [('startDate', 'start_at'), ('endDate', 'end_at')]:
-        value = parse_date(structured.get(key))
+        raw_value = str(structured.get(key) or '').strip()
+        value = parse_date(raw_value)
         if value:
-            e[field] = value.isoformat()
+            e[field] = raw_value if re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw_value) else value.isoformat()
     organizer = structured.get('organizer')
     if isinstance(organizer, dict):
         e['organizer'] = str(organizer.get('name') or e.get('organizer') or '')

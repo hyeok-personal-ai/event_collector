@@ -156,6 +156,18 @@ class PublicCollectorTests(unittest.TestCase):
     def test_tracking_does_not_duplicate_event(self):
         self.assertEqual(canonical('https://www.meetup.com/awskrug/events/123/?eventOrigin=group'),'https://www.meetup.com/awskrug/events/123')
 
+    def test_structured_event_dates_preserve_calendar_precision(self):
+        from app.collector import parse_page
+        from app.core import new_event
+        url='https://example.org/conference'
+        html=('<script type="application/ld+json">'
+              '{"@type":"Event","name":"Conference","startDate":"2099-12-07","endDate":"2099-12-09"}'
+              '</script>')
+        event,_=parse_page(html,url,new_event(url))
+        self.assertEqual((event['start_at'],event['end_at']),('2099-12-07','2099-12-09'))
+        exact,_=parse_page(html.replace('2099-12-07','2099-12-07T00:00:00+09:00'),url,new_event(url))
+        self.assertEqual(exact['start_at'],'2099-12-07T00:00:00+09:00')
+
     def test_keit_detail_heading_overrides_generic_site_title(self):
         from app.collector import parse_page
         from app.core import new_event
