@@ -10,7 +10,7 @@ from .core import new_event, canonical, categories, activity_type, iso_now, now
 from .importers import parse_dev_event
 from .collector import DEV_EVENT_URL, json_nodes
 from .access_policy import assert_collection_allowed
-from .official_programs import CNCF_DOCS, CNCF_PATH, CNCF_TREE, DALE_URL, SESAC_LIST, cncf_paths, dale_is_open, dale_listing, sesac_listing
+from .official_programs import CNCF_DOCS, CNCF_PATH, CNCF_TREE, DALE_URL, SESAC_RECRUITING_LIST, cncf_paths, dale_is_open, dale_listing, sesac_listing
 from .open_calls import FOSDEM_CALL, FOSDEM_URL, WIKIMEDIA_URL, discover_open_calls
 from .contest_sources import HACKALENDAR_URL, MOIS_URL, SEOUL_ECONOMY_RSS, SEOUL_PRESS_DATA, hackalendar_candidates, mediahub_candidates, mois_candidates, seoul_hackathon_candidate
 
@@ -186,8 +186,8 @@ SOURCES += [
     Source('cncf_mentoring','CNCF LFX 멘토링','스터디·프로젝트',CNCF_TREE,
            r'github\.com/cncf/mentoring/blob/main/'+CNCF_PATH+'$',adapter='cncf_mentoring',
            note='공식 Apache-2.0 저장소의 멘티 지원 기간만, 공식 GitHub API로 확인합니다.'),
-    Source('sesac_courses','청년취업사관학교 새싹 · 교육 과정','교육',SESAC_LIST,'',adapter='sesac_courses',
-           note='공식 오프라인 과정 목록의 첫 3쪽과 개별 모집 상태를 확인합니다. 개인용 제목·일정·공식 링크만 저장합니다.'),
+    Source('sesac_courses','청년취업사관학교 새싹 · 교육 과정','교육',SESAC_RECRUITING_LIST,'',adapter='sesac_courses',
+           note='공식 오프라인 모집 중 목록을 마지막 페이지까지 읽고 개별 모집 상태를 확인합니다. 개인용 제목·일정·공식 링크만 저장합니다.'),
     Source('startupjobs','StartupJobs · 개발자 행사','행사 플랫폼','https://www.startupjobs.kr/events',r'startupjobs\.kr/events/\d+-[^/?]+',keyword=True,note='국내 행사 보완 소스입니다. 기술 키워드로 거르고 원문에서 개별 검증합니다.'),
     Source('sideproject','사이드 프로젝트 · 팀원 모집','스터디·프로젝트','https://sideproject.co.kr/projects/',r'sideproject\.co\.kr/projects/?\?.*\bidx=\d+',match_query=True,note='분야·직무 키워드로 제외하지 않고 공개 목록 첫 페이지의 상세 게시물을 찾습니다. 단순 목록·페이지 이동은 제외하며 모집 상태는 개별 원문에서 검증합니다.'),
     Source('modulabs','모두의연구소 · 모두모임','스터디·프로젝트','https://modulabs.co.kr/community/momos',r'modulabs\.co\.kr/community/momos/\d+$',keyword=True,note='공개 스터디·세미나 모집 목록입니다. 채팅·회원 정보·피드는 수집하지 않습니다.'),

@@ -21,6 +21,7 @@ AWSKRUG_COMMUNITY_DAY = 'https://communityday.awskr.org/'
 SESAC_ORIGIN = 'https://sesac.seoul.kr'
 SESAC_DETAIL = '/sesac/course/offline/courseDetail.do'
 SESAC_LIST = SESAC_ORIGIN + '/sesac/course/offline/courseList.do'
+SESAC_RECRUITING_LIST = SESAC_LIST + '?searchRcrtStts=RECRUITING'
 LF_PROGRAM_TOPICS = {
     'Overture Maps': r'\bOverture (?:Maps|Member Summit)\b',
     '자동차용 Linux': r'\bAutomotive (?:Grade )?Linux\b|\bAGL All Member Meeting\b',
@@ -182,28 +183,45 @@ def sesac_course_url(value):
 async def sesac_listing(fetcher):
     items = {}
     visited = set()
-    for page in range(1, 4):
-        response = await fetcher.page(f'{SESAC_LIST}?cPage={page}')
+    total_pages = None
+    for page in range(1, 21):
+        response = await fetcher.page(f'{SESAC_RECRUITING_LIST}&cPage={page}')
         response.raise_for_status()
-        if urlsplit(str(response.url))._replace(query='', fragment='').geturl() != SESAC_LIST:
+        listing = urlsplit(str(response.url))
+        if (listing._replace(query='', fragment='').geturl() != SESAC_LIST
+                or parse_qs(listing.query).get('searchRcrtStts') != ['RECRUITING']):
             raise ValueError('새싹 공식 과정 목록 주소가 달라졌습니다.')
-        cards = BeautifulSoup(response.text, 'html.parser').select('a[href*="courseDetail.do"]')
+        document = BeautifulSoup(response.text, 'html.parser')
+        cards = document.select('a[href*="courseDetail.do"]')
         if not cards:
+            if page == 1 and any(p.get_text(' ', strip=True) == '조회된 결과가 없습니다.'
+                                 for p in document.select('.explain-area p.text01')):
+                return []
             raise ValueError('새싹 공식 과정 목록에서 과정 카드를 확인하지 못했습니다.')
         found = set()
+        announced = set()
         for card in cards:
             url = sesac_course_url(urljoin(SESAC_LIST, card['href']))
             name = card.select_one('p.tit')
             badge = card.select_one('li.clr01')
             if not url or not name or not badge:
-                continue
+                raise ValueError('새싹 공식 과정 카드 형식이 달라졌습니다.')
+            pages = parse_qs(urlsplit(card['href']).query).get('totalPage', [])
+            if len(pages) != 1 or not re.fullmatch(r'\d{1,2}', pages[0]):
+                raise ValueError('새싹 공식 목록의 전체 페이지 수를 확인하지 못했습니다.')
+            announced.add(int(pages[0]))
             found.add(url)
             if re.fullmatch(r'모집\s*중', badge.get_text(' ', strip=True)):
                 items[url] = new_event(url, name.get_text(' ', strip=True), activity_type='other')
-        if not found or visited.intersection(found):
+        if len(announced)!=1 or not page <= next(iter(announced)) <= 20 or visited.intersection(found):
             raise ValueError('새싹 공식 목록의 페이지 구분을 확인하지 못했습니다.')
+        if total_pages is not None and total_pages not in announced:
+            raise ValueError('새싹 공식 목록의 전체 페이지 수가 수집 중 변경됐습니다.')
+        total_pages = announced.pop()
         visited.update(found)
-    return list(items.values())
+        if page == total_pages:
+            return list(items.values())
+    raise ValueError('새싹 공식 목록의 마지막 페이지를 확인하지 못했습니다.')
 
 
 async def verify_linked_sesac(event, html, fetcher):
