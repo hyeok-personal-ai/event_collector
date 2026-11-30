@@ -332,7 +332,7 @@ async def _verify_page(event, fetcher, renderer=None):
         e['needs_recheck']=False
     raw=''
     try:
-        from .official_programs import lf_registration, verify_linked_sesac, verify_program
+        from .official_programs import lf_registration, sesac_course_url, verify_linked_sesac, verify_program, verify_sesac_course
         from .open_calls import verify_open_call
         if e.get('discovery_source') == 'seoul_night_hackathon':
             from .contest_sources import verify_seoul_hackathon
@@ -343,6 +343,8 @@ async def _verify_page(event, fetcher, renderer=None):
         if e.get('discovery_source') == 'mois_contests':
             from .contest_sources import verify_mois
             return await verify_mois(e, fetcher), ''
+        if e.get('discovery_source') == 'sesac_courses':
+            return await verify_sesac_course(e, sesac_course_url(e['canonical_url']), fetcher), ''
         program = await verify_open_call(e, fetcher) or await verify_program(e, fetcher)
         if program is not None:
             return program, ''

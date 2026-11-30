@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app.official_programs import CNCF_DOCS, CNCF_TREE, DALE_URL, cncf_window, lf_registration, verify_program
+from app.official_programs import CNCF_DOCS, CNCF_TREE, DALE_URL, SESAC_LIST, cncf_window, lf_registration, verify_program
 from app.open_calls import WIKIMEDIA_URL, verify_open_call
 from app.sources import SOURCES, discover, extract_links
 
@@ -14,6 +14,21 @@ WINDOW = '| Mentee Applications Open | Wed, Feb 3, 00:00 UTC – Tue, Feb 16, 23
 
 
 class OfficialProgramTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sesac_limited_pages_only_admit_open_cards_as_unverified_candidates(self):
+        def card(number, badge):
+            return (f'<a href="/sesac/course/offline/courseDetail.do?crsSn={number}&amp;cPage=2">'
+                    f'<li class="clr01">{badge}</li><p class="tit">과정 {number}</p></a>')
+        fetcher = AsyncMock()
+        fetcher.page.side_effect = [
+            httpx.Response(200, text=card(page, '모집중')+card(page+10, '모집완료'),
+                           request=httpx.Request('GET', f'{SESAC_LIST}?cPage={page}'))
+            for page in range(1, 4)
+        ]
+        rows, health = await discover(fetcher, None, lambda _: None, selected={'sesac_courses'})
+        self.assertEqual(health[0]['state'], 'ok')
+        self.assertEqual([event['canonical_url'].split('?')[1] for event in rows], ['crsSn=1', 'crsSn=2', 'crsSn=3'])
+        self.assertTrue(all(event['status'] == 'CHECK_REQUIRED' for event in rows))
+
     async def test_wikimedia_distinguishes_upcoming_registration_from_scholarship(self):
         fetcher = AsyncMock()
         page = ('<div class="mw-parser-output"><div class="mw-heading"><h2 id="Registration">Registration</h2></div>'

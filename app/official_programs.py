@@ -18,6 +18,9 @@ DATE = r'(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([A-Z][a-z]{2}) (\d{1,2}), (\d{2}:\d{2
 MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
 AWSKRUG_NOTICE = 'https://www.awskr.org/'
 AWSKRUG_COMMUNITY_DAY = 'https://communityday.awskr.org/'
+SESAC_ORIGIN = 'https://sesac.seoul.kr'
+SESAC_DETAIL = '/sesac/course/offline/courseDetail.do'
+SESAC_LIST = SESAC_ORIGIN + '/sesac/course/offline/courseList.do'
 LF_PROGRAM_TOPICS = {
     'Overture Maps': r'\bOverture (?:Maps|Member Summit)\b',
     '자동차용 Linux': r'\bAutomotive (?:Grade )?Linux\b|\bAGL All Member Meeting\b',
@@ -167,21 +170,57 @@ def program_verdict(event, title, kind, status, evidence, verification_url, appl
     return result
 
 
+def sesac_course_url(value):
+    url = urlsplit(value)
+    numbers = parse_qs(url.query).get('crsSn', [])
+    if (url.scheme == 'https' and url.netloc == 'sesac.seoul.kr' and url.path == SESAC_DETAIL
+            and len(numbers) == 1 and re.fullmatch(r'\d+', numbers[0])):
+        return f'{SESAC_ORIGIN}{SESAC_DETAIL}?crsSn={numbers[0]}'
+    return None
+
+
+async def sesac_listing(fetcher):
+    items = {}
+    visited = set()
+    for page in range(1, 4):
+        response = await fetcher.page(f'{SESAC_LIST}?cPage={page}')
+        response.raise_for_status()
+        if urlsplit(str(response.url))._replace(query='', fragment='').geturl() != SESAC_LIST:
+            raise ValueError('새싹 공식 과정 목록 주소가 달라졌습니다.')
+        cards = BeautifulSoup(response.text, 'html.parser').select('a[href*="courseDetail.do"]')
+        if not cards:
+            raise ValueError('새싹 공식 과정 목록에서 과정 카드를 확인하지 못했습니다.')
+        found = set()
+        for card in cards:
+            url = sesac_course_url(urljoin(SESAC_LIST, card['href']))
+            name = card.select_one('p.tit')
+            badge = card.select_one('li.clr01')
+            if not url or not name or not badge:
+                continue
+            found.add(url)
+            if re.fullmatch(r'모집\s*중', badge.get_text(' ', strip=True)):
+                items[url] = new_event(url, name.get_text(' ', strip=True), activity_type='other')
+        if not found or visited.intersection(found):
+            raise ValueError('새싹 공식 목록의 페이지 구분을 확인하지 못했습니다.')
+        visited.update(found)
+    return list(items.values())
+
+
 async def verify_linked_sesac(event, html, fetcher):
     title = event['title']
     if not community_post(event['canonical_url']) or not re.search(r'SeSAC|새싹', title, re.I):
         return None
-    path = '/sesac/course/offline/courseDetail.do'
-    course_numbers = set()
-    for link in post_content(html, event['canonical_url']).select('a[href]'):
-        url = urlsplit(link['href'])
-        numbers = parse_qs(url.query).get('crsSn', [])
-        if (url.scheme == 'https' and url.netloc == 'sesac.seoul.kr' and url.path == path
-                and len(numbers) == 1 and re.fullmatch(r'\d+', numbers[0])):
-            course_numbers.add(numbers[0])
-    if len(course_numbers) != 1:
+    links = {sesac_course_url(link['href'])
+             for link in post_content(html, event['canonical_url']).select('a[href]')}
+    links.discard(None)
+    if len(links) != 1:
         return None
-    official_url = f'https://sesac.seoul.kr{path}?crsSn={course_numbers.pop()}'
+    return await verify_sesac_course(event, links.pop(), fetcher, linked=True)
+
+
+async def verify_sesac_course(event, official_url, fetcher, linked=False):
+    if not official_url:
+        raise ValueError('새싹 공식 과정 주소를 확인하지 못했습니다.')
     response = await fetcher.page(official_url)
     response.raise_for_status()
     if str(response.url) != official_url:
@@ -190,8 +229,10 @@ async def verify_linked_sesac(event, html, fetcher):
     headline = page.select_one('.box-area.headline .title')
     course = re.fullmatch(r'\(([^\d/]+)\s*(\d+)기[^)]*\)\s*(.+?)\s*과정', headline.get_text(' ', strip=True)) if headline else None
     compact = lambda value: re.sub(r'\s+', '', value).casefold()
-    if not course or any(compact(part) not in compact(title) for part in (course[1], course[2]+'기', course[3])):
+    if linked and (not course or any(compact(part) not in compact(event['title']) for part in (course[1], course[2]+'기', course[3]))):
         raise ValueError('게시글과 새싹 공식 과정의 캠퍼스·기수·과정명을 대조하지 못했습니다.')
+    if not headline:
+        raise ValueError('새싹 공식 과정명을 확인하지 못했습니다.')
     ranges = {}
     for row in page.select('tr'):
         label, value = row.select_one('th'), row.select_one('td')
@@ -211,11 +252,12 @@ async def verify_linked_sesac(event, html, fetcher):
     active = any(button.get_text(strip=True) == '수강신청' and not button.has_attr('disabled')
                  and button.get('aria-disabled') != 'true' for button in page.select('button.ga-apply-btn'))
     status = 'CLOSED' if today > deadline else 'OPEN' if opens <= today and active else 'CHECK_REQUIRED'
-    result = program_verdict(event, headline.get_text(' ', strip=True), event['activity_type'], status,
-                             '연결된 새싹 공식 과정에서 캠퍼스·기수·과정명과 모집 기간 및 신청 버튼 확인',
+    result = program_verdict(event, headline.get_text(' ', strip=True), 'other', status,
+                             '새싹 공식 과정의 모집 기간과 수강신청 표시 확인',
                              official_url, apply_deadline=deadline.isoformat())
     result.update(start_at=starts.isoformat(), end_at=ends.isoformat(),
-                  source='청년취업사관학교 새싹', verification_method='sesac_official',
+                  source='청년취업사관학교 새싹', organizer='청년취업사관학교 새싹', location='서울',
+                  verification_method='sesac_official',
                   application_url=official_url if status == 'OPEN' else None)
     return result
 
