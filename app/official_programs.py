@@ -18,6 +18,23 @@ DATE = r'(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([A-Z][a-z]{2}) (\d{1,2}), (\d{2}:\d{2
 MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
 AWSKRUG_NOTICE = 'https://www.awskr.org/'
 AWSKRUG_COMMUNITY_DAY = 'https://communityday.awskr.org/'
+LF_PROGRAM_TOPICS = {
+    'Overture Maps': r'\bOverture (?:Maps|Member Summit)\b',
+    '자동차용 Linux': r'\bAutomotive (?:Grade )?Linux\b|\bAGL All Member Meeting\b',
+    'PyTorch': r'\bPyTorch\b',
+    'AI 에이전트': r'\bagentic\b|\bAI agents?\b',
+    'MCP': r'\bMCP\b|\bMCPCon\b|\bModel Context Protocol\b',
+    'Kubernetes': r'\bKubernetes\b',
+    '임베디드 Linux': r'\bembedded Linux\b',
+    '클라우드 네이티브': r'\bcloud[ -]native\b',
+    '오픈소스 거버넌스': r'\bopen[- ]source governance\b',
+}
+
+
+def linux_foundation_topics(structured):
+    text=BeautifulSoup(str(structured.get('name') or '')+' '+str(structured.get('description') or ''),
+                       'html.parser').get_text(' ',strip=True)
+    return [label for label,pattern in LF_PROGRAM_TOPICS.items() if re.search(pattern,text,re.I)][:4]
 
 
 async def awskrug_community_day(event, fetcher):

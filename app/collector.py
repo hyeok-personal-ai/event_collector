@@ -208,6 +208,11 @@ def parse_page(html, url, previous, observation=None):
                 e['start_at']=day;e['end_at']=day
             except ValueError:pass
     parsed_url = urlsplit(url)
+    e.pop('program_topics', None)
+    if parsed_url.hostname=='events.linuxfoundation.org' and structured:
+        from .official_programs import linux_foundation_topics
+        topics=linux_foundation_topics(structured)
+        if topics:e['program_topics']=topics
     if parsed_url.hostname == 'pytorch.org' and parsed_url.path.rstrip('/') == '/event/pytorch-2-15-release-live-qa':
         event_date = soup.select_one('abbr.tribe-events-start-date[title]')
         if event_date and re.fullmatch(r'\d{4}-\d{2}-\d{2}', event_date['title']) and parse_date(event_date['title']):

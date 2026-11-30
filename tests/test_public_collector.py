@@ -168,6 +168,22 @@ class PublicCollectorTests(unittest.TestCase):
         exact,_=parse_page(html.replace('2099-12-07','2099-12-07T00:00:00+09:00'),url,new_event(url))
         self.assertEqual(exact['start_at'],'2099-12-07T00:00:00+09:00')
 
+    def test_official_schema_shares_only_allowed_program_topics(self):
+        from app.collector import parse_page
+        from app.core import new_event
+        url='https://events.linuxfoundation.org/mcp-workshop'
+        html=('<script type="application/ld+json">'
+              '{"@type":"Event","name":"MCP workshop","description":"AI agents and PRIVATE COPY"}'
+              '</script>')
+        previous=new_event(url,discovery_source='lf_calendar')
+        event,_=parse_page(html,url,previous)
+        self.assertEqual(event['program_topics'],['AI 에이전트','MCP'])
+        info=public_event({**event,'program_topics':event['program_topics']+['PRIVATE COPY']})
+        self.assertEqual(info['program_topics'],['AI 에이전트','MCP'])
+        self.assertNotIn('PRIVATE COPY',str(info))
+        cleared,_=parse_page('<h1>No program</h1>',url,event)
+        self.assertNotIn('program_topics',cleared)
+
     def test_keit_detail_heading_overrides_generic_site_title(self):
         from app.collector import parse_page
         from app.core import new_event
