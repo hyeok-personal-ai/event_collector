@@ -2,12 +2,12 @@
 import re
 from calendar import monthrange
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
 from .core import KST, iso_now, new_event, now
-from .recruitment import VERSION
+from .recruitment import VERSION, community_post, post_content
 
 DALE_URL = 'https://dalestudy.com/programs'
 CNCF_TREE = 'https://api.github.com/repos/cncf/mentoring/git/trees/main?recursive=1'
@@ -164,6 +164,59 @@ def program_verdict(event, title, kind, status, evidence, verification_url, appl
         result['recruitment_basis'] = 'listing'
     else:
         result.pop('recruitment_basis', None)
+    return result
+
+
+async def verify_linked_sesac(event, html, fetcher):
+    title = event['title']
+    if not community_post(event['canonical_url']) or not re.search(r'SeSAC|새싹', title, re.I):
+        return None
+    path = '/sesac/course/offline/courseDetail.do'
+    course_numbers = set()
+    for link in post_content(html, event['canonical_url']).select('a[href]'):
+        url = urlsplit(link['href'])
+        numbers = parse_qs(url.query).get('crsSn', [])
+        if (url.scheme == 'https' and url.netloc == 'sesac.seoul.kr' and url.path == path
+                and len(numbers) == 1 and re.fullmatch(r'\d+', numbers[0])):
+            course_numbers.add(numbers[0])
+    if len(course_numbers) != 1:
+        return None
+    official_url = f'https://sesac.seoul.kr{path}?crsSn={course_numbers.pop()}'
+    response = await fetcher.page(official_url)
+    response.raise_for_status()
+    if str(response.url) != official_url:
+        raise ValueError('새싹 공식 과정 주소가 변경됐습니다.')
+    page = BeautifulSoup(response.text, 'html.parser')
+    headline = page.select_one('.box-area.headline .title')
+    course = re.fullmatch(r'\(([^\d/]+)\s*(\d+)기[^)]*\)\s*(.+?)\s*과정', headline.get_text(' ', strip=True)) if headline else None
+    compact = lambda value: re.sub(r'\s+', '', value).casefold()
+    if not course or any(compact(part) not in compact(title) for part in (course[1], course[2]+'기', course[3])):
+        raise ValueError('게시글과 새싹 공식 과정의 캠퍼스·기수·과정명을 대조하지 못했습니다.')
+    ranges = {}
+    for row in page.select('tr'):
+        label, value = row.select_one('th'), row.select_one('td')
+        if not label or not value:
+            continue
+        name = compact(label.get_text(' ', strip=True))
+        span = re.fullmatch(r'(20\d\d\.\d\d\.\d\d)\s*[-~–]\s*(20\d\d\.\d\d\.\d\d)', value.get_text(' ', strip=True))
+        if name in ('모집기간','교육기간') and span:
+            dates = tuple(datetime.strptime(value, '%Y.%m.%d').date() for value in span.groups())
+            if dates[0] <= dates[1]:
+                ranges.setdefault(name, set()).add(dates)
+    if any(len(ranges.get(label, ())) != 1 for label in ('모집기간','교육기간')):
+        raise ValueError('새싹 공식 과정의 모집 기간과 교육 기간을 확인하지 못했습니다.')
+    opens, deadline = next(iter(ranges['모집기간']))
+    starts, ends = next(iter(ranges['교육기간']))
+    today = now().date()
+    active = any(button.get_text(strip=True) == '수강신청' and not button.has_attr('disabled')
+                 and button.get('aria-disabled') != 'true' for button in page.select('button.ga-apply-btn'))
+    status = 'CLOSED' if today > deadline else 'OPEN' if opens <= today and active else 'CHECK_REQUIRED'
+    result = program_verdict(event, headline.get_text(' ', strip=True), event['activity_type'], status,
+                             '연결된 새싹 공식 과정에서 캠퍼스·기수·과정명과 모집 기간 및 신청 버튼 확인',
+                             official_url, apply_deadline=deadline.isoformat())
+    result.update(start_at=starts.isoformat(), end_at=ends.isoformat(),
+                  source='청년취업사관학교 새싹', verification_method='sesac_official',
+                  application_url=official_url if status == 'OPEN' else None)
     return result
 
 

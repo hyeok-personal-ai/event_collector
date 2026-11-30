@@ -9,6 +9,26 @@ from app.collector import verify, store_raw
 
 
 class RecruitmentTests(unittest.TestCase):
+    def test_linked_sesac_course_overrides_expired_repost_deadline(self):
+        from datetime import datetime
+        from app.core import KST
+        official='https://sesac.seoul.kr/sesac/course/offline/courseDetail.do?crsSn=123'
+        article='https://www.inflearn.com/studies/123/course'
+        title='SeSAC 강북캠퍼스 SW 3기 풀스택 AI 과정 모집'
+        body=f'<html><head><title>{title}</title></head><main><p>모집기간: 2026.11.02 ~ 2026.11.28</p><a href="{official}">공식 공고</a></main></html>'
+        course='<div class="box-area headline"><p class="title">(강북3기/AI핵심) 풀스택 AI 과정</p></div><button class="ga-apply-btn">수강신청</button><table><tr><th>모집기간</th><td>2026.11.02 - 2026.12.06</td></tr><tr><th>교육기간</th><td>2026.12.21 - 2027.05.12</td></tr></table>'
+        class Fetcher:
+            async def page(self,url):
+                return httpx.Response(
+                    200,text={article:body,official:course}[url],
+                    headers={'content-type':'text/html'},request=httpx.Request('GET',url))
+        with patch('app.official_programs.now',return_value=datetime(2026,11,30,tzinfo=KST)):
+            result,_=asyncio.run(verify(new_event(article,title),Fetcher()))
+        self.assertEqual(result['status'],'OPEN')
+        self.assertEqual(result['apply_deadline'],'2026-12-06')
+        self.assertEqual(result['canonical_url'],article)
+        self.assertEqual(result['collection_route']['selected_url'],official)
+
     def test_removed_application_link_is_not_reused_from_previous_verification(self):
         from unittest.mock import AsyncMock
         class Fetcher:

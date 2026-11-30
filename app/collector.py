@@ -332,7 +332,7 @@ async def _verify_page(event, fetcher, renderer=None):
         e['needs_recheck']=False
     raw=''
     try:
-        from .official_programs import lf_registration, verify_program
+        from .official_programs import lf_registration, verify_linked_sesac, verify_program
         from .open_calls import verify_open_call
         if e.get('discovery_source') == 'seoul_night_hackathon':
             from .contest_sources import verify_seoul_hackathon
@@ -362,6 +362,9 @@ async def _verify_page(event, fetcher, renderer=None):
         else:
             html=response.text
             e, raw = parse_page(html, str(response.url), e)
+            official = await verify_linked_sesac(e, html, fetcher)
+            if official is not None:
+                return official, ''
             e['verification_method']='http'
             e['raw_snapshot']=store_raw(html)
             e=site_markers(e,html)
@@ -420,6 +423,10 @@ async def verify(event, fetcher, renderer=None):
         if previous.get('state')=='alternate':
             return await resolve(event,fetcher,renderer,_verify_page,event)
         result,raw=await _verify_page(event,fetcher,renderer)
+        if result.get('verification_method')=='sesac_official':
+            result['collection_route']=routing(event,'direct',result['verification_url'],
+                                               proof=event['canonical_url'],reason='게시글이 연결한 동일한 새싹 공식 과정 확인')
+            return result,raw
         # A deleted individual community post has no annual-event replacement.
         # Preserve its explicit HTTP 404/410 verdict instead of an endless review.
         from .recruitment import community_post
