@@ -4,13 +4,30 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app.contest_sources import HACKALENDAR_URL, SEOUL_HACKATHON, hackalendar_candidates, mediahub_feed_items, mois_application_window, mois_notice_url, verify_mediahub, verify_seoul_hackathon
+from app.contest_sources import ADOPT_AI_HACKATHONS, HACKALENDAR_URL, SEOUL_HACKATHON, hackalendar_candidates, mediahub_feed_items, mois_application_window, mois_notice_url, verify_mediahub, verify_seoul_hackathon
 from app.collector import verify
 from app.core import KST, new_event
 from app.official_programs import AWSKRUG_COMMUNITY_DAY, AWSKRUG_NOTICE
 
 
 class ContestSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_adopt_ai_organizer_dates_match_only_the_linked_event(self):
+        host='https://hackathons-artefactadoptai.agorize.com'
+        slug='hackathon-desinformation-souverainete-democratique1'
+        url=f'{host}/fr/challenges/{slug}'
+        fetcher=AsyncMock()
+        fetcher.page.return_value=httpx.Response(200,request=httpx.Request('GET',ADOPT_AI_HACKATHONS),text=(
+            '<article><h3>Unrelated Hackathon</h3><h4>November 1-3, 2026</h4>'
+            f'<a href="{host}/en/challenges/other">Next</a></article>'
+            '<article><h3>Disinformation and Democratic Sovereignty Hackathon</h3><h4>December 2–4, 2026</h4>'
+            f'<a href="{host}/en/challenges/{slug}">Learn more</a></article>'))
+        for day,status in ((2,'CHECK_REQUIRED'),(5,'CLOSED')):
+            with patch('app.contest_sources.now',return_value=datetime(2026,12,day,tzinfo=KST)):
+                result,_=await verify(new_event(url),fetcher)
+            self.assertEqual((result['status'],result['start_at'],result['end_at']),(status,'2026-12-02','2026-12-04'))
+            self.assertEqual(result['collection_route']['selected_url'],ADOPT_AI_HACKATHONS)
+            self.assertIsNone(result['application_url'])
+
     async def test_awskrug_uses_the_same_edition_and_official_link_to_close_event(self):
         fetcher=AsyncMock()
         fetcher.page.return_value=httpx.Response(200,request=httpx.Request('GET',AWSKRUG_NOTICE),text=(

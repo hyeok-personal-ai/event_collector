@@ -432,10 +432,15 @@ async def verify(event, fetcher, renderer=None):
     original=event['canonical_url']
     candidate={**event,'canonical_url':route['url'],'status':'CHECK_REQUIRED','last_verified_at':None}
     proof=route.get('proof_url') or route['url']
-    if route.get('adapter')=='awskrug_community_day':
-        from .official_programs import awskrug_community_day
+    if route.get('adapter') in ('awskrug_community_day','adopt_ai_notice'):
         try:
-            result,raw=await awskrug_community_day(candidate,fetcher),''
+            if route['adapter']=='adopt_ai_notice':
+                from .contest_sources import verify_adopt_ai_notice
+                result=await verify_adopt_ai_notice(candidate,original,fetcher)
+            else:
+                from .official_programs import awskrug_community_day
+                result=await awskrug_community_day(candidate,fetcher)
+            raw=''
         except (httpx.HTTPError, ValueError, OSError):
             return await resolve(event,fetcher,renderer,_verify_page,event,
                                  [dict(url=proof,outcome='unavailable',reason='공식 주최자 공지에서 해당 회차의 일정 확인 실패')])

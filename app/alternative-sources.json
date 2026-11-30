@@ -60,5 +60,29 @@
       "서류 접수"
     ],
     "reason": "공식 홈페이지의 Recruit 링크로 연결된 모집 상세 페이지입니다. 홈페이지 소개와 분리된 현재 접수 기간·신청 경로를 확인합니다."
+  },
+  {
+    "original_url": "https://hackathons-artefactadoptai.agorize.com/fr/challenges/hackathon-robotique-defense1",
+    "url": "https://adoptai.artefact.com/content/hackathons",
+    "name": "Humanoid Defense Robot Hackathon",
+    "provider": "Adopt AI 주최자 일정",
+    "mode": "alternate",
+    "adapter": "adopt_ai_notice",
+    "markers": [
+      "humanoid defense robot hackathon"
+    ],
+    "reason": "공식 행사 카드의 개별 행사 링크와 개최 기간을 확인합니다. 주최자 일정만으로 신청 가능 상태를 판정하지 않습니다."
+  },
+  {
+    "original_url": "https://hackathons-artefactadoptai.agorize.com/fr/challenges/hackathon-desinformation-souverainete-democratique1",
+    "url": "https://adoptai.artefact.com/content/hackathons",
+    "name": "Disinformation and Democratic Sovereignty Hackathon",
+    "provider": "Adopt AI 주최자 일정",
+    "mode": "alternate",
+    "adapter": "adopt_ai_notice",
+    "markers": [
+      "disinformation and democratic sovereignty hackathon"
+    ],
+    "reason": "공식 행사 카드의 개별 행사 링크와 개최 기간을 확인합니다. 주최자 일정만으로 신청 가능 상태를 판정하지 않습니다."
   }
 ]

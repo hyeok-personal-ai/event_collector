@@ -22,6 +22,7 @@ MOIS_LIST = MOIS_ROOT + '/frt/bbs/type010/commonSelectBoardList.do'
 MOIS_ARTICLE = '/frt/bbs/type010/commonSelectBoardArticle.do'
 MOIS_BOARD = 'BBSMSTR_000000000008'
 MOIS_URL = MOIS_LIST + '?' + urlencode({'bbsId': MOIS_BOARD, 'searchCnd': '0', 'searchWrd': '경진대회'})
+ADOPT_AI_HACKATHONS = 'https://adoptai.artefact.com/content/hackathons'
 TECH_CONTEST = re.compile(r'해커톤|해킹|인공지능|\bAI\b|소프트웨어|공공데이터|로봇|빅데이터', re.I)
 RESULT_NOTICE = re.compile(r'수상작|결과\s*발표|선정\s*결과|성황리|시상식|왕중왕전|몰렸다')
 MEDIAHUB_WINDOW = re.compile(
@@ -113,6 +114,42 @@ async def verify_mediahub(event, fetcher):
     reason='서울시 공식 기사에 명시된 접수 기간 확인' if window else '서울시 공식 기사에서 단일 접수 기간 미확인'
     return program_verdict(event,title.get_text(' ',strip=True)[:180],event['activity_type'],status,
                            reason,url,apply_deadline=deadline)
+
+
+async def verify_adopt_ai_notice(event, original, fetcher):
+    source=urlsplit(original)
+    slug=re.fullmatch(r'/(?:fr|en)/challenges/([a-z0-9-]+)/?',source.path)
+    host='hackathons-artefactadoptai.agorize.com'
+    if source.netloc!=host or not slug:
+        raise ValueError('등록된 Adopt AI 행사의 주소가 아닙니다.')
+    response=await fetcher.page(ADOPT_AI_HACKATHONS)
+    response.raise_for_status()
+    if canonical(str(response.url))!=ADOPT_AI_HACKATHONS:
+        raise ValueError('Adopt AI 주최자 공지 주소가 달라졌습니다.')
+    options=set()
+    for link in BeautifulSoup(response.text,'html.parser').select('article a[href]'):
+        url=urlsplit(link['href'])
+        if (url.scheme!='https' or url.netloc!=host or
+                not re.fullmatch(r'/(?:fr|en)/challenges/'+re.escape(slug[1])+r'/?',url.path)):
+            continue
+        card=link.find_parent('article')
+        title, period=card.select_one('h3'),card.select_one('h4')
+        if not title or not period:
+            continue
+        days=re.fullmatch(r'([A-Za-z]+) (\d{1,2})\s*[–-]\s*(\d{1,2}), (20\d{2})',period.get_text(' ',strip=True))
+        if days:
+            month,first,last,year=days.groups()
+            start=datetime.strptime(f'{year} {month} {first}','%Y %B %d').date()
+            end=start.replace(day=int(last))
+            if start<=end:
+                options.add((title.get_text(' ',strip=True),start,end))
+    if len(options)!=1:
+        raise ValueError('공식 공지에서 해당 행사 링크와 일정을 함께 확인하지 못했습니다.')
+    title,start,end=options.pop()
+    status='CLOSED' if now().date()>end else 'CHECK_REQUIRED'
+    result=program_verdict(event,title,'hackathon',status,'주최자 공지와 행사 링크 및 개최 기간 일치 · 접수 가능 여부 미확인',ADOPT_AI_HACKATHONS)
+    result.update(start_at=start.isoformat(),end_at=end.isoformat(),application_url=None)
+    return result
 
 
 async def seoul_hackathon_candidate(fetcher):
