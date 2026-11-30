@@ -5,10 +5,27 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 from app.contest_sources import HACKALENDAR_URL, SEOUL_HACKATHON, hackalendar_candidates, mediahub_feed_items, mois_application_window, mois_notice_url, verify_mediahub, verify_seoul_hackathon
-from app.core import KST
+from app.collector import verify
+from app.core import KST, new_event
+from app.official_programs import AWSKRUG_COMMUNITY_DAY, AWSKRUG_NOTICE
 
 
 class ContestSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_awskrug_uses_the_same_edition_and_official_link_to_close_event(self):
+        fetcher=AsyncMock()
+        fetcher.page.return_value=httpx.Response(200,request=httpx.Request('GET',AWSKRUG_NOTICE),text=(
+            '<div><h2>AWS Community Day 2025</h2><p>10월 11일: 다른 회차</p></div>'
+            '<div><h2>AWS Community Day 2026에 초대합니다!</h2><strong>11월 22일: 행사 안내</strong>'
+            f'<a href="{AWSKRUG_COMMUNITY_DAY}">행사 정보 보기</a></div>'))
+        original='https://cday2026.awskr.org/'
+        for day,status in ((22,'CHECK_REQUIRED'),(23,'CLOSED')):
+            with patch('app.official_programs.now',return_value=datetime(2026,11,day,tzinfo=KST)):
+                result,_=await verify(new_event(original),fetcher)
+            self.assertEqual((result['status'],result['start_at'],result['end_at']),(status,'2026-11-22','2026-11-22'))
+            self.assertEqual(result['collection_route']['proof_url'],AWSKRUG_NOTICE)
+            self.assertEqual(result['verification_url'],AWSKRUG_COMMUNITY_DAY)
+            self.assertIsNone(result['application_url'])
+
     async def test_seoul_rss_filters_and_checks_recruitment_on_official_article(self):
         url='https://mediahub.seoul.go.kr/archives/12345'
         feed=f"""<rss><channel>

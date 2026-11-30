@@ -429,12 +429,21 @@ async def verify(event, fetcher, renderer=None):
                 'collection_route':routing(event,'review',reason=route['reason'])},''
     original=event['canonical_url']
     candidate={**event,'canonical_url':route['url'],'status':'CHECK_REQUIRED','last_verified_at':None}
-    result,raw=await _verify_page(candidate,fetcher,renderer)
+    proof=route.get('proof_url') or route['url']
+    if route.get('adapter')=='awskrug_community_day':
+        from .official_programs import awskrug_community_day
+        try:
+            result,raw=await awskrug_community_day(candidate,fetcher),''
+        except (httpx.HTTPError, ValueError, OSError):
+            return await resolve(event,fetcher,renderer,_verify_page,event,
+                                 [dict(url=proof,outcome='unavailable',reason='공식 주최자 공지에서 해당 회차의 일정 확인 실패')])
+    else:
+        result,raw=await _verify_page(candidate,fetcher,renderer)
     text=' '.join((result.get('title','')+' '+raw).lower().split())
     if result.get('failure_count') or not all(m in text for m in route['markers']):
         return await resolve(event,fetcher,renderer,_verify_page,result,[dict(url=route['url'],outcome='unavailable' if result.get('failure_count') else 'mismatch',reason='등록 대체 원문의 접근 또는 행사 식별 실패')])
     result.update(canonical_url=original,verification_url=route['url'],source=route['provider'])
-    result['collection_route']=routing(event,'alternate',route['url'],route['url'],route['reason'],[dict(url=route['url'],outcome='confirmed',reason='사전 검토한 공식 경로 · 행사 식별 문구 재확인')])
+    result['collection_route']=routing(event,'alternate',route['url'],proof,route['reason'],[dict(url=route['url'],outcome='confirmed',reason='사전 검토한 공식 경로 · 행사 식별 문구 재확인')])
     result['evidence']='공식 대체 원문 확인: '+route['url']+' / '+result['evidence']
     if route.get('informational_only') and result['status'] not in ('CLOSED','DEAD','SOLD_OUT'):
         result['status']='CHECK_REQUIRED'

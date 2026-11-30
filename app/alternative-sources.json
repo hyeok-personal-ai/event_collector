@@ -11,16 +11,14 @@
   },
   {
     "original_url": "https://cday2026.awskr.org/",
-    "url": "https://event-us.kr/awskrug/event/137627",
+    "url": "https://communityday.awskr.org/",
+    "proof_url": "https://www.awskr.org/",
+    "adapter": "awskrug_community_day",
     "name": "AWS Community Day Seoul 2026",
-    "provider": "AWSKRUG 공식 이벤터스 행사",
+    "provider": "AWS 한국사용자모임 공식 행사 안내",
     "mode": "alternate",
-    "markers": [
-      "aws community day",
-      "2026",
-      "awskrug"
-    ],
-    "reason": "원래 행사 사이트 robots 응답 403. 주최자·행사명·2026년 일정이 일치하는 공식 신청 페이지로 전환."
+    "markers": ["aws community day", "2026"],
+    "reason": "AWS 한국사용자모임 홈페이지가 새 행사 주소에 직접 연결합니다. 주최자 공지의 회차와 개최일로 종료 여부를 확인합니다."
   },
   {
     "original_url": "https://www.spaceappschallenge.org/2026/local-events/seoul",

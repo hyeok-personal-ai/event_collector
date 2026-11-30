@@ -1,4 +1,4 @@
-"""Read recruitment facts from two licensed organizer sources."""
+"""Read recruitment and schedule facts from official organizer sources."""
 import re
 from calendar import monthrange
 from datetime import datetime, timedelta, timezone
@@ -16,6 +16,35 @@ CNCF_DOCS = 'https://github.com/cncf/mentoring/blob/main/'
 CNCF_PATH = r'programs/lfx-mentorship/(20\d{2})/\d{2}-[A-Za-z]{3}-([A-Za-z]{3})/README\.md'
 DATE = r'(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([A-Z][a-z]{2}) (\d{1,2}), (\d{2}:\d{2}) UTC'
 MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
+AWSKRUG_NOTICE = 'https://www.awskr.org/'
+AWSKRUG_COMMUNITY_DAY = 'https://communityday.awskr.org/'
+
+
+async def awskrug_community_day(event, fetcher):
+    response = await fetcher.page(AWSKRUG_NOTICE)
+    response.raise_for_status()
+    if str(response.url) != AWSKRUG_NOTICE:
+        raise ValueError('AWSKRUG 공식 공지 주소가 달라졌습니다.')
+    dates = set()
+    for heading in BeautifulSoup(response.text, 'html.parser').select('h2'):
+        if not re.fullmatch(r'AWS Community Day 2026(?:에 초대합니다!?)?', heading.get_text(' ', strip=True), re.I):
+            continue
+        card = heading.parent
+        if not any(urljoin(AWSKRUG_NOTICE, link['href']).rstrip('/') == AWSKRUG_COMMUNITY_DAY.rstrip('/')
+                   for link in card.select('a[href]')):
+            continue
+        for line in card.select('strong,p'):
+            match = re.match(r'^(\d{1,2})월\s+(\d{1,2})일\s*:', line.get_text(' ', strip=True))
+            if match:
+                dates.add(datetime(2026, *map(int, match.groups()), tzinfo=KST))
+    if len(dates) != 1:
+        raise ValueError('AWSKRUG 공식 공지에서 2026년 행사 날짜를 확인하지 못했습니다.')
+    date = dates.pop()
+    result = program_verdict(event, 'AWS Community Day Seoul 2026', 'conference',
+                             'CLOSED' if now() >= date + timedelta(days=1) else 'CHECK_REQUIRED',
+                             'AWSKRUG 공식 공지의 개최일 확인 · 신청 상태는 별도', AWSKRUG_COMMUNITY_DAY)
+    result.update(start_at=date.date().isoformat(), end_at=date.date().isoformat(), application_url=None)
+    return result
 
 
 def dale_programs(html):
