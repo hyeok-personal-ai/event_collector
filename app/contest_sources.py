@@ -1,9 +1,11 @@
 """Discover contests through a reusable feed and first-party public notices."""
 import re
 from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+from defusedxml import ElementTree
 
 from .access_policy import assert_collection_allowed
 from .core import KST, canonical, new_event, now, parse_date
@@ -13,6 +15,8 @@ HACKALENDAR_URL = 'https://hackalendar.com/api/events?limit=40'
 SEOUL_PRESS_DATA = 'https://data.seoul.go.kr/dataList/OA-22195/S/1/datasetView.do'
 SEOUL_HACKATHON = 'https://www.startup-plus.kr/project/PRJ007715'
 SEOUL_HACKATHON_NAME = '2026 서울 야간경제 활성화 해커톤 (Dopamine Seoul 24)'
+SEOUL_ECONOMY_RSS = 'https://mediahub.seoul.go.kr/news/rss/04'
+SEOUL_HACKATHON_ARTICLE = 'https://mediahub.seoul.go.kr/archives/2020094'
 MOIS_ROOT = 'https://www.mois.go.kr'
 MOIS_LIST = MOIS_ROOT + '/frt/bbs/type010/commonSelectBoardList.do'
 MOIS_ARTICLE = '/frt/bbs/type010/commonSelectBoardArticle.do'
@@ -20,6 +24,95 @@ MOIS_BOARD = 'BBSMSTR_000000000008'
 MOIS_URL = MOIS_LIST + '?' + urlencode({'bbsId': MOIS_BOARD, 'searchCnd': '0', 'searchWrd': '경진대회'})
 TECH_CONTEST = re.compile(r'해커톤|해킹|인공지능|\bAI\b|소프트웨어|공공데이터|로봇|빅데이터', re.I)
 RESULT_NOTICE = re.compile(r'수상작|결과\s*발표|선정\s*결과|성황리|시상식|왕중왕전|몰렸다')
+MEDIAHUB_WINDOW = re.compile(
+    r'^(?:(?:참가|지원|응모|신청서)\s*)?(?:접수(?:\s*및\s*예선)?|모집|신청|응모)(?:\s*기간)?\s*[:：]\s*'
+    r'(20\d{2})[.\-]\s*(\d{1,2})[.\-]\s*(\d{1,2})\.?\s*[~～∼–]\s*'
+    r'(?:(20\d{2})[.\-]\s*)?(\d{1,2})[.\-]\s*(\d{1,2})\.?\s*(?:까지)?$'
+)
+
+
+def mediahub_url(value):
+    url=urlsplit(value)
+    if url.scheme=='https' and url.netloc=='mediahub.seoul.go.kr' and re.fullmatch(r'/archives/\d+',url.path):
+        return 'https://mediahub.seoul.go.kr'+url.path
+    return None
+
+
+def mediahub_feed_items(content, today):
+    root=ElementTree.fromstring(content)
+    channel=root.find('channel') if root.tag=='rss' else None
+    if channel is None:
+        raise ValueError('서울시 경제 RSS 형식을 확인하지 못했습니다.')
+    items={}
+    for row in channel.findall('item'):
+        title=' '.join((row.findtext('title') or '').split())
+        if not TECH_CONTEST.search(title) or RESULT_NOTICE.search(title) or not re.search(r'모집|공모|신청|접수',title):
+            continue
+        url=mediahub_url((row.findtext('link') or '').strip())
+        if not url:
+            continue
+        try:
+            published=parsedate_to_datetime(row.findtext('pubDate') or '')
+            if published.tzinfo is None or not timedelta(0)<=today-published.astimezone(KST).date()<=timedelta(days=45):
+                continue
+        except (TypeError,ValueError,OverflowError):
+            continue
+        items[url]=new_event(url,title[:180],activity_type='hackathon' if re.search(r'해커톤|공모전|경진대회',title) else 'other',
+                             country_code='KR',evidence='서울시 공식 경제 RSS 발견 · 원문 접수 상태 확인 전')
+    return list(items.values())[:8]
+
+
+async def mediahub_candidates(fetcher):
+    response=await fetcher.page(SEOUL_ECONOMY_RSS)
+    response.raise_for_status()
+    if canonical(str(response.url))!=SEOUL_ECONOMY_RSS:
+        raise ValueError('서울시 경제 RSS 주소가 달라졌습니다.')
+    return [event for event in mediahub_feed_items(response.content,now().date())
+            if event['canonical_url']!=SEOUL_HACKATHON_ARTICLE]
+
+
+def mediahub_window(article):
+    windows=set()
+    for raw in article.get_text('\n',strip=True).splitlines():
+        match=MEDIAHUB_WINDOW.fullmatch(raw.lstrip('○●• ').strip())
+        if not match:
+            continue
+        y1,m1,d1,y2,m2,d2=match.groups()
+        try:
+            start=date(int(y1),int(m1),int(d1))
+            end=date(int(y2 or int(y1)+(int(m2)<int(m1))),int(m2),int(d2))
+        except ValueError:
+            continue
+        if timedelta(0)<=end-start<=timedelta(days=120):
+            windows.add((start,end))
+    return windows.pop() if len(windows)==1 else None
+
+
+async def verify_mediahub(event, fetcher):
+    url=mediahub_url(event['canonical_url'])
+    if not url:
+        raise ValueError('공식 서울시 기사 주소가 아닙니다.')
+    response=await fetcher.page(url)
+    response.raise_for_status()
+    if mediahub_url(str(response.url))!=url:
+        raise ValueError('서울시 기사 원문이 다른 주소로 이동했습니다.')
+    soup=BeautifulSoup(response.text,'html.parser')
+    title,article=soup.select_one('h1.tit'),soup.select_one('.news_detail_cont')
+    if not title or not article:
+        raise ValueError('서울시 공식 기사에서 제목과 본문을 확인하지 못했습니다.')
+    window=mediahub_window(article)
+    status,deadline='CHECK_REQUIRED',None
+    if window:
+        start,end=window
+        today=now().date()
+        deadline=end.isoformat()
+        if end<today:
+            status='CLOSED'
+        elif start<=today<end:
+            status='OPEN'
+    reason='서울시 공식 기사에 명시된 접수 기간 확인' if window else '서울시 공식 기사에서 단일 접수 기간 미확인'
+    return program_verdict(event,title.get_text(' ',strip=True)[:180],event['activity_type'],status,
+                           reason,url,apply_deadline=deadline)
 
 
 async def seoul_hackathon_candidate(fetcher):

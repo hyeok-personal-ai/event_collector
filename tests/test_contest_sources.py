@@ -4,11 +4,33 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app.contest_sources import HACKALENDAR_URL, SEOUL_HACKATHON, hackalendar_candidates, mois_application_window, mois_notice_url, verify_seoul_hackathon
+from app.contest_sources import HACKALENDAR_URL, SEOUL_HACKATHON, hackalendar_candidates, mediahub_feed_items, mois_application_window, mois_notice_url, verify_mediahub, verify_seoul_hackathon
 from app.core import KST
 
 
 class ContestSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_seoul_rss_filters_and_checks_recruitment_on_official_article(self):
+        url='https://mediahub.seoul.go.kr/archives/12345'
+        feed=f"""<rss><channel>
+            <item><title>2026 공공데이터 해커톤 참가자 모집</title><link>{url}</link>
+              <pubDate>Wed, 18 Nov 2026 16:36:00 +0900</pubDate><description>DO NOT COPY</description></item>
+            <item><title>공공데이터 해커톤 결과 발표</title><link>https://mediahub.seoul.go.kr/archives/12346</link>
+              <pubDate>Wed, 18 Nov 2026 16:36:00 +0900</pubDate></item>
+            <item><title>공공데이터 해커톤 참가자 모집</title><link>https://mediahub.seoul.go.kr.example/archives/12345</link>
+              <pubDate>Wed, 18 Nov 2026 16:36:00 +0900</pubDate></item>
+            </channel></rss>"""
+        event,=mediahub_feed_items(feed.encode(),date(2026,11,30))
+        self.assertEqual((event['canonical_url'],event['status'],event['summary']),(url,'CHECK_REQUIRED',''))
+        fetcher=AsyncMock()
+        fetcher.page.return_value=httpx.Response(200,request=httpx.Request('GET',url),text=
+            '<h1 class="tit">공공데이터 해커톤 참가자 모집</h1><div class="news_detail_cont">'
+            '<div class="article">행사 요약</div><div class="article"><p>행사 안내\n○ 접수 및 예선 : 2026. 11. 18 ~ 12. 7</p>'
+            '<p>○ 본선 해커톤 : 2026. 12. 18 ~ 12. 19</p></div></div>')
+        for day,expected in ((date(2026,11,30),'OPEN'),(date(2026,12,7),'CHECK_REQUIRED'),(date(2026,12,8),'CLOSED')):
+            with patch('app.contest_sources.now',return_value=datetime.combine(day,datetime.min.time(),KST)):
+                result=await verify_mediahub(event,fetcher)
+            self.assertEqual((result['status'],result['apply_deadline']),(expected,'2026-12-07'))
+
     async def test_seoul_hackathon_uses_official_window(self):
         fetcher = AsyncMock()
         fetcher.page.return_value = httpx.Response(

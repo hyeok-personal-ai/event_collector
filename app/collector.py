@@ -331,6 +331,9 @@ async def _verify_page(event, fetcher, renderer=None):
         if e.get('discovery_source') == 'seoul_night_hackathon':
             from .contest_sources import verify_seoul_hackathon
             return await verify_seoul_hackathon(e, fetcher), ''
+        if e.get('discovery_source') == 'seoul_economy_rss':
+            from .contest_sources import verify_mediahub
+            return await verify_mediahub(e, fetcher), ''
         if e.get('discovery_source') == 'mois_contests':
             from .contest_sources import verify_mois
             return await verify_mois(e, fetcher), ''
