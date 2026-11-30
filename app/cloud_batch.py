@@ -104,7 +104,9 @@ async def collect(force=False, verify_limit=1000, dynamic_budget=160, time_budge
                 await queue.call('progress',token=token,run=run)
             remaining=(await queue.call('prepare',token=token))['stats']
             run['deferred']=remaining['due']
-            run['state']='partial' if failures or remaining['due'] or any(s['state'] not in ('ok','disabled') for s in run['sources']) else 'completed'
+            incomplete_sources=any(s['state'] not in ('ok','empty','disabled')
+                                   or (s['state']=='empty' and s.get('error')) for s in run['sources'])
+            run['state']='partial' if failures or remaining['due'] or incomplete_sources else 'completed'
             messages=[]
             if failures:messages.append(f'원문 검증 실패 {failures}건 · 원인별 지연 재시도/점검 대기')
             if remaining['due']:messages.append(f"실행 예산 내 미처리 {remaining['due']}건 · 다음 배치 우선순위 유지")

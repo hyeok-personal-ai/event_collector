@@ -337,8 +337,7 @@ async def discover(fetcher, renderer, record, selected=None):
                     result.update(state='ok',count=len(items))
                 elif s.adapter == 'seoul_economy_rss':
                     items = await mediahub_candidates(fetcher)
-                    result.update(state='ok' if items else 'empty',method='rss',count=len(items),
-                                  error=None if items else '신규 기술 모집 공고 없음 · 이미 등록된 행사는 제외')
+                    result.update(state='ok' if items else 'empty',method='rss',count=len(items))
                 elif s.adapter in ('hackalendar', 'mois_contests'):
                     items = await (hackalendar_candidates(fetcher) if s.adapter == 'hackalendar' else mois_candidates(fetcher))
                     result.update(state='ok' if items else 'empty',count=len(items),
@@ -369,16 +368,19 @@ async def discover(fetcher, renderer, record, selected=None):
                 r.raise_for_status()
                 listing_html,listing_url=r.text,str(r.url)
                 if s.id.startswith('github_'):
-                    items=[new_event(i['html_url'],i['title'],activity_type='oss_issue',summary=(i.get('body') or '')[:700],provenance=s.id) for i in r.json().get('items',[]) if not i.get('pull_request')]
+                    source_rows=r.json()['items']
+                    if not isinstance(source_rows,list):raise ValueError('GitHub 이슈 목록 형식을 확인하지 못했습니다.')
+                    items=[new_event(i['html_url'],i['title'],activity_type='oss_issue',summary=(i.get('body') or '')[:700],provenance=s.id) for i in source_rows if not i.get('pull_request')]
                 elif s.id=='pytorch':
-                    topics=r.json().get('topic_list',{}).get('topics',[])
+                    topics=r.json()['topic_list']['topics']
+                    if not isinstance(topics,list):raise ValueError('PyTorchKR 게시글 목록 형식을 확인하지 못했습니다.')
                     items=[new_event(f'https://discuss.pytorch.kr/t/{t["slug"]}/{t["id"]}',t['title'],provenance=s.id)
                            for t in topics if re.search(r'밋업|모임|행사|컨퍼런스|PyTorch Day|워크숍|스터디',t['title'],re.I)
                            and not re.search(r'\bPyTorch\s+[\d.]+\s+출시\s*공지',t['title'],re.I)]
                 elif s.adapter=='event_page':
                     items=event_page_candidates(r.text,s)
                     if not items:
-                        result.update(state='empty',error='공식 안내는 종료된 행사의 다시보기입니다.')
+                        result.update(state='empty')
                         return result
                 elif s.club:
                     items=club_candidates(r.text,str(r.url),s)
@@ -396,9 +398,10 @@ async def discover(fetcher, renderer, record, selected=None):
                     result['method']='browser'
                 result['count']=len(items)
                 result['state']='ok' if items else 'empty'
-                if not items:
+                if not items and not (s.id.startswith('github_') or s.id=='pytorch'):
                     listed=len(extract_links(listing_html,listing_url,replace(s,keyword=False))) if s.keyword else 0
-                    result['error']=f'공개 목록 {listed}개를 읽었으나 현재 확인 범위에서 기술 분야 조건에 맞는 후보가 없습니다.' if listed else '공개 목록에서 후보를 추출하지 못했습니다. 형식 변경·지역 목록·로그인 여부 확인 필요.'
+                    if not listed:
+                        result['error']='공개 목록에서 후보를 추출하지 못했습니다. 형식 변경·지역 목록·로그인 여부 확인 필요.'
                 for e in items:
                     e['discovery_source']=s.id
                     e['discovery_url']=s.url

@@ -124,7 +124,7 @@ class PublicCollectorTests(unittest.TestCase):
         with patch('app.sources.SOURCES',[source]):
             _,results=asyncio.run(discover(Fetcher('<a href="/activity/13">문화 교류 서포터즈</a>'),None,lambda r:None,selected={'linkareer'}))
         self.assertEqual(results[0]['state'],'empty')
-        self.assertIn('공개 목록 1개를 읽었으나',results[0]['error'])
+        self.assertIsNone(results[0]['error'])
         with patch('app.sources.SOURCES',[source]):
             _,results=asyncio.run(discover(Fetcher('<p>Loading...</p>'),None,lambda r:None,selected={'linkareer'}))
         self.assertIn('추출하지 못했습니다',results[0]['error'])
@@ -201,11 +201,14 @@ class PublicCollectorTests(unittest.TestCase):
                 return {'items':[{'id':str(page),'event':new_event('https://example.com/'+str(page),'Event')} ] if page<2 else []}
             return {'state':'saved'}
         async def discover(fetcher,renderer,record):
-            record({'id':'test','state':'ok','count':2});return [],[]
+            record({'id':'test','state':'ok','count':2})
+            record({'id':'other','state':'empty','count':0,'error':None})
+            return [],[]
         async def verify(event,*args):return event,''
         with patch.object(batch,'SITE','https://tech-event-radar-kr.qkdrhkgn123.chatgpt.site'),patch.dict(os.environ,{'GITHUB_REPOSITORY':'hyeok-personal-ai/event_collector','GITHUB_RUN_ID':'123','GITHUB_REF':'refs/heads/main'}),patch.object(batch,'read_key',return_value='test-only'),patch.object(batch.RemoteQueue,'call',call),patch.object(batch,'discover',discover),patch.object(batch,'verify',verify):
             result=asyncio.run(batch.collect(dynamic_budget=0))
         self.assertEqual(result['verified'],2)
+        self.assertEqual(result['state'],'completed')
         self.assertEqual([d['batch'] for a,d in calls if a=='claim'],[0,1,2])
         self.assertEqual(calls[-1][0],'finish')
 
