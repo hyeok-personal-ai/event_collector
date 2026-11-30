@@ -215,6 +215,24 @@ def sideproject_activity(title):
     return activity_type(title,fallback=fallback)
 
 
+def event_page_candidates(html, source):
+    page=BeautifulSoup(html,'html.parser')
+    title=page.title.get_text(' ',strip=True) if page.title else ''
+    headings=[heading.get_text(' ',strip=True) for heading in page.select('h1,h2')]
+    if source.id=='meta':
+        # The same official landing page switches from registration to recordings.
+        if any(re.fullmatch(r'Thank you for joining Meta Connect(?: 20\d{2})?!?',h,re.I) for h in headings):
+            return []
+        pattern=r'Meta Connect'
+    else:
+        pattern=r'PyCon'
+    name=next((text for text in [title,*headings] if re.search(pattern,text,re.I)),None)
+    if not name:
+        raise ValueError('공식 행사 페이지의 제목을 확인하지 못했습니다.')
+    return [new_event(source.url,name[:180],source=source.name,provenance=source.id,
+                      evidence='공식 단일 행사 안내입니다. 모집 가능 여부와 행사 날짜는 원문 검증 전입니다.')]
+
+
 def extract_links(html, base_url, source):
     soup=BeautifulSoup(html,'html.parser')
     found={}
@@ -352,9 +370,10 @@ async def discover(fetcher, renderer, record, selected=None):
                            for t in topics if re.search(r'밋업|모임|행사|컨퍼런스|PyTorch Day|워크숍|스터디',t['title'],re.I)
                            and not re.search(r'\bPyTorch\s+[\d.]+\s+출시\s*공지',t['title'],re.I)]
                 elif s.adapter=='event_page':
-                    title=BeautifulSoup(r.text,'html.parser').title
-                    if not title or not re.search(r'PyCon|Meta Connect',title.get_text(),re.I):raise ValueError('공식 행사 페이지의 제목을 확인하지 못했습니다.')
-                    items=[new_event(s.url,title.get_text()[:180],source=s.name,provenance=s.id,evidence='공식 단일 행사 안내입니다. 모집 가능 여부와 행사 날짜는 원문 검증 전입니다.')]
+                    items=event_page_candidates(r.text,s)
+                    if not items:
+                        result.update(state='empty',error='공식 안내는 종료된 행사의 다시보기입니다.')
+                        return result
                 elif s.club:
                     items=club_candidates(r.text,str(r.url),s)
                 else:

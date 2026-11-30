@@ -9,6 +9,28 @@ from app.batch_key import read_key
 from app.access_policy import RESTRICTED_SOURCES
 
 class PublicCollectorTests(unittest.TestCase):
+    def test_meta_recap_is_empty_without_browser_or_queue_candidate(self):
+        import httpx
+        from app.sources import discover, event_page_candidates
+        meta=next(source for source in SOURCES if source.id=='meta')
+        class Fetcher:
+            async def page(self,url):
+                html='<title>Developer sessions</title><h1>Thank you for joining Meta Connect 2026!</h1>'
+                return httpx.Response(200,text=html,request=httpx.Request('GET',url))
+        class Renderer:
+            async def render(self,url):
+                self.rendered = True
+        renderer=Renderer()
+        renderer.rendered=False
+        items,results=asyncio.run(discover(Fetcher(),renderer,lambda row:None,selected={'meta'}))
+        self.assertEqual(items,[])
+        self.assertEqual((results[0]['state'],results[0]['count']),('empty',0))
+        self.assertFalse(renderer.rendered)
+        upcoming=event_page_candidates('<title>Events</title><h1>Meta Connect 2027</h1>',meta)
+        self.assertEqual(upcoming[0]['status'],'CHECK_REQUIRED')
+        with self.assertRaises(ValueError):
+            event_page_candidates('<title>Log in</title>',meta)
+
     def test_sideproject_keeps_nontechnical_roles_and_interests(self):
         import httpx
         from app.sources import discover
