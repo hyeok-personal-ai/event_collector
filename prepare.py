@@ -5,7 +5,7 @@ import io
 import os
 import tarfile
 
-DIGEST = 'acecbfe8262062d6a54102ab5791d67bb3b5b43dcc87f722baf03af0a68dbd82'
+DIGEST = 'dc6c05b51a665c856500bb9c8958dd5833cfa7d0c4c9a9b6bd9dfdd22c29cc41'
 
 def prepare():
     encoded = os.environ.pop('BUNDLE_1', '') + os.environ.pop('BUNDLE_2', '')
