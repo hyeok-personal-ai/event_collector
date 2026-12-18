@@ -50,7 +50,22 @@ jobs:
         run: |
           options=()
           if [ "$FORCE" = "true" ]; then options+=(--force); fi
-          python -m app.cloud_batch "${options[@]}" >/dev/null 2>&1
+          result=$(mktemp)
+          trap 'rm -f "$result"' EXIT
+          python -m app.cloud_batch "${options[@]}" >"$result" 2>&1
+          python - "$result" <<'PY'
+          import json, sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_bytes().splitlines()
+          try:
+              state = json.loads(lines[-1]).get("state")
+          except (IndexError, ValueError, AttributeError):
+              raise SystemExit("Missing batch status") from None
+          if state == "partial":
+              print("::warning::Partial collection. Check the owner dashboard for details.")
+          elif state != "completed":
+              print("::warning::Collection did not report completion. Check the owner dashboard.")
+          PY
       - name: Write run summary
         if: always()
         run: |
