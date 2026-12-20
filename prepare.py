@@ -5,10 +5,10 @@ import io
 import os
 import tarfile
 
-DIGEST = 'dc6c05b51a665c856500bb9c8958dd5833cfa7d0c4c9a9b6bd9dfdd22c29cc41'
+DIGEST = 'f64bc86fc31e5681ad1bc4211d2b7125abe7b0ceabe5baa64bae40a89a5a69a0'
 
 def prepare():
-    encoded = os.environ.pop('BUNDLE_1', '') + os.environ.pop('BUNDLE_2', '')
+    encoded = ''.join(os.environ.pop(f'BUNDLE_{i}', '') for i in range(1, 4))
     blob = base64.b64decode(encoded, validate=True)
     if hashlib.sha256(blob).hexdigest() != DIGEST:
         raise SystemExit('Missing or mismatched release')

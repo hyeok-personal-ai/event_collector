@@ -35,8 +35,9 @@ jobs:
           python -m playwright install --with-deps chromium --only-shell
       - name: Verify private release
         env:
-          BUNDLE_1: ${{ secrets.CORE_DC6C05B5_1 }}
-          BUNDLE_2: ${{ secrets.CORE_DC6C05B5_2 }}
+          BUNDLE_1: ${{ secrets.CORE_F64BC86F_1 }}
+          BUNDLE_2: ${{ secrets.CORE_F64BC86F_2 }}
+          BUNDLE_3: ${{ secrets.CORE_F64BC86F_3 }}
         run: python prepare.py
       - name: Validate collector
         run: python -m unittest discover -s tests > /dev/null 2>&1
